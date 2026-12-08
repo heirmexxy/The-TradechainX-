@@ -122,6 +122,44 @@ INSERT INTO holding_fee_charges(customer_id,class_id,period,units) VALUES ($CUST
 t "a holder can be charged in the next period" ok "" "
 INSERT INTO holding_fee_charges(customer_id,class_id,period,units) VALUES ($CUST1,$CLS,650,300),($CUST1,$CLS,651,300);"
 
+echo "Delivery guards (the worker's real SQL, from src/distribution/sql.ts)"
+sqlof() { node --experimental-strip-types -e 'import("'"$(cd "$(dirname "$0")" && pwd)"'/../src/distribution/sql.ts").then(({SQL})=>process.stdout.write(SQL[process.argv[1]]))' "$1"; }
+CLAIM=$(sqlof orderClaim); CANCEL=$(sqlof orderCancel); FOR_DELIVERY=$(sqlof ordersForDelivery)
+SEED_BUY="$Q_A $ORD ('00000000-0000-0000-0000-0000000000e1',$CUST1,$DA,'k1','buy',10000,909000);"
+# EXPECT_ROWS <sql with $1/$2 placeholders> <expected rows> <arg1> [arg2]: runs the statement with the arguments inlined
+# (as literals or sub-selects) and fails the transaction unless it returns exactly that many rows. Works for UPDATE ... RETURNING.
+EXPECT_ROWS() {
+  local sql="${1//\$1/$3}"; sql="${sql//\$2/${4:-NULL}}"; sql="${sql%;}"
+  echo "DO \$\$ DECLARE n int; BEGIN WITH r AS ($sql) SELECT count(*) INTO n FROM r; IF n <> $2 THEN RAISE EXCEPTION 'expected $2 row(s), got %', n; END IF; END \$\$;"
+}
+OID="(SELECT id FROM orders WHERE idempotency_key='k1')"
+t "a buy is not deliverable until funds are confirmed" ok "" "
+$SEED_BUY
+$(EXPECT_ROWS "$FOR_DELIVERY" 0 10)
+UPDATE orders SET status='funds_confirmed' WHERE idempotency_key='k1';
+$(EXPECT_ROWS "$FOR_DELIVERY" 1 10)"
+t "claiming records the hash once; a second claim gets nothing" ok "" "
+$SEED_BUY
+UPDATE orders SET status='funds_confirmed' WHERE idempotency_key='k1';
+$(EXPECT_ROWS "$CLAIM" 1 "$OID" "'0xaaa'")
+$(EXPECT_ROWS "$CLAIM" 0 "$OID" "'0xbbb'")
+DO \$\$ BEGIN IF (SELECT chain_tx_hash FROM orders WHERE idempotency_key='k1') <> '0xaaa' THEN RAISE EXCEPTION 'hash overwritten'; END IF; END \$\$;"
+t "a claimed sell can no longer be cancelled" ok "" "
+$Q1 ('00000000-0000-0000-0000-0000000000e1',$CUST1,$CLS,'sell',10000,89100,891000,1,now()+interval '1 minute');
+$ORD ('00000000-0000-0000-0000-0000000000e1',$CUST1,$DA,'k1','sell',10000,891000);
+$(EXPECT_ROWS "$CLAIM" 1 "$OID" "'0xaaa'")
+$(EXPECT_ROWS "$CANCEL" 0 "$OID")"
+t "a cancelled order can no longer be claimed" ok "" "
+$SEED_BUY
+$(EXPECT_ROWS "$CANCEL" 1 "$OID")
+$(EXPECT_ROWS "$CLAIM" 0 "$OID" "'0xaaa'")"
+t "an unclaimed accepted sell cancels, then is not deliverable" ok "" "
+$Q1 ('00000000-0000-0000-0000-0000000000e1',$CUST1,$CLS,'sell',10000,89100,891000,1,now()+interval '1 minute');
+$ORD ('00000000-0000-0000-0000-0000000000e1',$CUST1,$DA,'k1','sell',10000,891000);
+$(EXPECT_ROWS "$FOR_DELIVERY" 1 10)
+$(EXPECT_ROWS "$CANCEL" 1 "$OID")
+$(EXPECT_ROWS "$FOR_DELIVERY" 0 10)"
+
 echo
 echo "passed: $pass   failed: $fail"
 [ $fail -eq 0 ]

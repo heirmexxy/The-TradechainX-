@@ -109,6 +109,14 @@ export class PgRepo implements Repo {
     return toOrder(rows[0]!);
   }
 
+  async ordersForDelivery(limit: number) { return (await this.rows(SQL.ordersForDelivery, [limit])).map(toOrder); }
+  async chainClassId(classId: string) {
+    const v = one(await this.rows(SQL.chainClassId, [classId]))?.chain_class_id;
+    return v == null ? null : big(v);
+  }
+  async claimForDelivery(orderId: string, txHash: string) { const r = one(await this.rows(SQL.orderClaim, [orderId, txHash])); return r ? toOrder(r) : null; }
+  async cancelIfUnclaimed(orderId: string) { const r = one(await this.rows(SQL.orderCancel, [orderId])); return r ? toOrder(r) : null; }
+
   async unsettledExposureKobo(distributorId: string) { return big((await this.rows(SQL.exposure, [distributorId]))[0]!.exposure); }
   async buybackUnitsToday(customerId: string | null, classId: string, now: Date) {
     const startOfDayUtc = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));

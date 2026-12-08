@@ -61,6 +61,11 @@ const schema = z.object({
   // Distribution API (fintech naira orders). Sandbox wallets are fake addresses for integration testing only.
   DISTRIBUTION_API_ENABLED: bool,
   DISTRIBUTION_SANDBOX_WALLETS: bool,
+  // Chain delivery worker (src/distribution/deliveryRun.ts). The signer key holds the treasury's units and gas.
+  // In production this should be a custodian/HSM-held key behind a signer, not an env var; see docs/DISTRIBUTION_API.md.
+  DELIVERY_SIGNER_KEY: z.string().regex(/^0x[0-9a-fA-F]{64}$/).optional().or(z.literal("")),
+  DELIVERY_POLL_MS: z.coerce.number().int().min(500).default(4000),
+  DELIVERY_STUCK_MINUTES: z.coerce.number().int().min(1).default(30),
   WEBHOOK_SECRET_PEPPER: z.string().optional(),
   // Public site origin used in widget links (defaults to WEB_ORIGIN).
   PUBLIC_WEB_URL: z.string().url().optional().or(z.literal("")),

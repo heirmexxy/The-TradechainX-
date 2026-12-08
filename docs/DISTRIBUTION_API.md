@@ -73,15 +73,18 @@ unbalanced journals).
 | Piece | State |
 |---|---|
 | Rules: unit math, quotes, fees, revenue share, net settlement, prefund, eligibility | **Built and tested** (`packages/shared`, 24 tests) |
-| Data model: classes, lots, prices, market parameters, distributors, grants, customers, quotes, orders, ledger, settlements, fees | **Built, applied to Postgres 16 and constraint-tested** (29 checks) |
+| Data model: classes, lots, prices, market parameters, distributors, grants, customers, quotes, orders, ledger, settlements, fees | **Built, applied to Postgres 16 and constraint-tested** (34 checks, incl. the worker's claim/cancel guards run from the real SQL) |
 | `CommodityUnits` contract | **Built and tested** (58 tests); not yet audited |
-| Service core (`src/distribution/service.ts`): customers, quotes, idempotent orders, buyback limits and circuit breaker, prefund gate, balanced ledger journals, settlement | **Built and tested** (30 tests, in-memory repo; three deliberately broken rules were each caught). Strict type-check passes |
-| Postgres repository and SQL | **Built.** All 28 statements prepared against the schema; the exposure, daily-buyback and journal statements executed with real data |
+| Service core (`src/distribution/service.ts`): customers, quotes, idempotent orders, buyback limits and circuit breaker, prefund gate, balanced ledger journals, settlement | **Built and tested** (30 tests, in-memory repo; three deliberately broken rules were each caught). Strict type-check passes. Cancel is now one atomic statement that loses to a claimed delivery |
+| Postgres repository and SQL | **Built.** All 32 statements prepared against the schema; the exposure, daily-buyback and journal statements executed with real data |
 | Routes: `GET /classes`, `POST /customers`, `GET /customers/{id}`, `POST /quotes`, `POST /orders` (Idempotency-Key), `GET /orders/{id}`, `POST /orders/{id}/confirm-funds`, `DELETE /orders/{id}` | **Written, not run.** Need `pnpm install` (Fastify, zod, viem); syntax-checked only |
 | Wiring: chain-backed holdings, sandbox wallets (refused in production) | **Written, not run** |
 | Endpoints not yet written: other asset types, holdings, statements, pledges, settlements and revenue-share statements, webhooks | Not built |
 | Settlement close/pay | Service methods built and tested; no admin route or scheduled job yet |
-| Chain worker that moves units and calls `markDelivered` | Not built |
+| Chain delivery worker (`src/distribution/delivery.ts`): claims an order by recording the signed transaction's hash before anything is broadcast, sends, watches receipts, then calls `markDelivered` or `failOrder`; reports transfers with no receipt as stuck and never re-signs them | **Built and tested** (13 tests on a fake chain; each safety rule was broken on purpose and caught) |
+| `ViemMover` (real chain adapter), `deliveryRun.ts` (single-instance runner with a Postgres advisory lock), `DELIVERY_*` env vars | **Written, not compiled or run.** Needs `pnpm install`, then a run against anvil |
+| Customer-side signing for sells and buybacks | **Not built.** Customer keys are custodian-held, so this needs the custodian's signing API (`CustomerSigner` port). Until then sells and buybacks stay `accepted` |
+| Treasury wallet: funding it with units, identity registration on-chain for the treasury and each customer wallet, a HSM/custodian-held signing key instead of `DELIVERY_SIGNER_KEY` | Operations and integration work, not built. A transfer to an unregistered wallet reverts and fails the order |
 | Indexer handlers for the new contract's events | Not built |
 | Reference price service and committee approval flow | Not built (prices are read from `reference_prices`) |
 | Market-making desk, reserve, buyback limits as a managed policy | Limits and breaker are enforced when quoting; the desk and reserve are not built |

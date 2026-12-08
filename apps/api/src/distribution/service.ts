@@ -174,7 +174,10 @@ export class DistributionService {
     const o = await this.ownOrder(distributorId, orderId);
     if (o.status === "cancelled") return o;
     if (o.status !== "accepted") throw fail(409, "invalid_state", "Only orders that have not moved money can be cancelled.");
-    return this.d.repo.updateOrder(o.id, { status: "cancelled" });
+    // One atomic statement: if the chain worker has already claimed this order's transfer, the cancel loses.
+    const cancelled = await this.d.repo.cancelIfUnclaimed(o.id);
+    if (!cancelled) throw fail(409, "invalid_state", "This order is already being delivered and can no longer be cancelled.");
+    return cancelled;
   }
 
   /**

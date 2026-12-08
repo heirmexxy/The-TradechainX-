@@ -41,6 +41,16 @@ export const SQL = {
   orderUpdate:
     "UPDATE orders SET status = COALESCE($2, status), failure_reason = COALESCE($3, failure_reason), chain_tx_hash = COALESCE($4, chain_tx_hash), updated_at = now() " +
     `WHERE id = $1 RETURNING ${ORDER}`,
+  // chain worker: deliverable orders (claimed or not), the on-chain class id, and the two atomic guards that keep cancel and delivery apart
+  ordersForDelivery:
+    `SELECT ${ORDER} FROM orders WHERE (side = 'buy' AND status = 'funds_confirmed') OR (side <> 'buy' AND status = 'accepted') ORDER BY created_at, id LIMIT $1`,
+  chainClassId: "SELECT chain_class_id FROM commodity_classes WHERE id = $1",
+  orderClaim:
+    "UPDATE orders SET chain_tx_hash = $2, updated_at = now() WHERE id = $1 AND chain_tx_hash IS NULL " +
+    `AND ((side = 'buy' AND status = 'funds_confirmed') OR (side <> 'buy' AND status = 'accepted')) RETURNING ${ORDER}`,
+  orderCancel:
+    "UPDATE orders SET status = 'cancelled', updated_at = now() WHERE id = $1 AND status = 'accepted' AND chain_tx_hash IS NULL " +
+    `RETURNING ${ORDER}`,
   ordersDeliveredUnsettled: `SELECT ${ORDER} FROM orders WHERE distributor_id = $1 AND status = 'delivered' AND created_at <= $2 ORDER BY created_at, id FOR UPDATE`,
   ordersMarkSettled: "UPDATE orders SET status = 'settled', updated_at = now() WHERE id = ANY($1::uuid[])",
 

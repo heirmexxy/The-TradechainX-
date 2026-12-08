@@ -124,6 +124,18 @@ export interface Repo {
   getOrder(id: string): Promise<Order | null>;
   updateOrder(id: string, patch: Partial<Pick<Order, "status" | "failureReason" | "chainTxHash">>): Promise<Order>;
 
+  /** Orders the chain worker should act on: buys with funds confirmed, sells and buybacks still accepted (oldest first). */
+  ordersForDelivery(limit: number): Promise<Order[]>;
+  /** The registry's class id for a database class, or null if the class has not been created on-chain. */
+  chainClassId(classId: string): Promise<bigint | null>;
+  /**
+   * Atomically records the transfer hash on an order that is still deliverable and not yet claimed. Returns null if the
+   * order changed in the meantime (cancelled, already claimed, failed), in which case nothing may be broadcast.
+   */
+  claimForDelivery(orderId: string, txHash: string): Promise<Order | null>;
+  /** Atomically cancels an order that is still `accepted` and has no transfer claimed. Null if it can no longer be cancelled. */
+  cancelIfUnclaimed(orderId: string): Promise<Order | null>;
+
   /**
    * Cash position that counts against the distributor's prefund headroom: delivered orders not yet in a
    * settlement (buys minus sells/buybacks) plus the net of settlements that are not yet paid.

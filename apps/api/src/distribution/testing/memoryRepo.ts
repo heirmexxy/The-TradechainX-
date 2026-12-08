@@ -19,6 +19,8 @@ export class MemoryRepo implements Repo {
   journals: { journalId: string; orderId: string | null; lines: LedgerLine[] }[] = [];
   /** Instant-buyback units already used today (test hook: the real repo sums orders). */
   buybackUsed = new Map<string, bigint>(); // `${customerId|all}:${classId}`
+  /** Stamps created-at times; tests point this at their fake clock so results do not depend on the wall clock. */
+  now: () => Date = () => new Date();
   private priceSeq = 0;
 
   async tx<T>(fn: (r: Repo) => Promise<T>): Promise<T> {
@@ -59,7 +61,7 @@ export class MemoryRepo implements Repo {
   }
 
   async insertQuote(q: Omit<Quote, "id" | "createdAt">) {
-    const row = { ...q, id: randomUUID(), createdAt: new Date() };
+    const row = { ...q, id: randomUUID(), createdAt: this.now() };
     this.quotes.set(row.id, row);
     return row;
   }
@@ -70,7 +72,7 @@ export class MemoryRepo implements Repo {
   }
   async findOrderByQuote(quoteId: string) { return [...this.orders.values()].find((o) => o.quoteId === quoteId) ?? null; }
   async insertOrder(o: Omit<Order, "id" | "status" | "failureReason" | "chainTxHash" | "createdAt">) {
-    const row: Order = { ...o, id: randomUUID(), status: "accepted", failureReason: null, chainTxHash: null, createdAt: new Date() };
+    const row: Order = { ...o, id: randomUUID(), status: "accepted", failureReason: null, chainTxHash: null, createdAt: this.now() };
     this.orders.set(row.id, row);
     return row;
   }
@@ -79,6 +81,27 @@ export class MemoryRepo implements Repo {
     const next = { ...this.orders.get(id)!, ...patch };
     this.orders.set(id, next);
     return next;
+  }
+
+  /** Test hook: database class id -> registry class id. */
+  chainClassIds = new Map<string, bigint>();
+  async ordersForDelivery(limit: number) {
+    return [...this.orders.values()]
+      .filter((o) => (o.side === "buy" ? o.status === "funds_confirmed" : o.status === "accepted"))
+      .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
+      .slice(0, limit);
+  }
+  async chainClassId(classId: string) { return this.chainClassIds.get(classId) ?? null; }
+  async claimForDelivery(orderId: string, txHash: string) {
+    const o = this.orders.get(orderId);
+    const deliverable = o && (o.side === "buy" ? o.status === "funds_confirmed" : o.status === "accepted");
+    if (!o || !deliverable || o.chainTxHash) return null;
+    return this.updateOrder(orderId, { chainTxHash: txHash });
+  }
+  async cancelIfUnclaimed(orderId: string) {
+    const o = this.orders.get(orderId);
+    if (!o || o.status !== "accepted" || o.chainTxHash) return null;
+    return this.updateOrder(orderId, { status: "cancelled" });
   }
 
   async unsettledExposureKobo(distributorId: string) {

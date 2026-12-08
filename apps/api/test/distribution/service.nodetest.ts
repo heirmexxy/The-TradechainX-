@@ -30,6 +30,7 @@ const code = (c: string) => (e: unknown) => (e as { code?: string }).code === c 
 beforeEach(async () => {
   now = new Date("2026-11-04T10:00:00Z");
   repo = new MemoryRepo();
+  repo.now = () => now;
   held = new Map();
   repo.distributors.set(DIST, { partnerId: DIST, revenueShareBps: 3000, prefundKobo: 10_000_000n, creditLimitKobo: 5_000_000n, kycRelianceSignedAt: new Date("2026-10-01"), status: "live" });
   repo.distributors.set(OTHER, { partnerId: OTHER, revenueShareBps: 0, prefundKobo: 0n, creditLimitKobo: 0n, kycRelianceSignedAt: null, status: "live" });
